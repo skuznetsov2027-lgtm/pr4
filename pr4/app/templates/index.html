@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Служба підтримки — ПР4</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { font-family: system-ui, -apple-system, sans-serif; background: #f1f5f9; margin: 0; padding: 24px; display: flex; justify-content: center; color: #0f172a; }
+        .container { display: grid; grid-template-columns: 1.8fr 1fr; gap: 20px; max-width: 1120px; width: 100%; }
+        .panel { background: #ffffff; border-radius: 12px; box-shadow: 0 2px 12px rgba(15, 23, 42, 0.06); padding: 20px; display: flex; flex-direction: column; }
+        .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e2e8f0; padding-bottom: 12px; margin-bottom: 16px; }
+        .header h2 { margin: 0; font-size: 18px; }
+        .chat-history { height: 460px; overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; display: flex; flex-direction: column; gap: 12px; margin-bottom: 14px; background: #f8fafc; }
+        .msg { max-width: 80%; padding: 10px 14px; border-radius: 10px; font-size: 14px; line-height: 1.45; white-space: pre-wrap; }
+        .msg.user { align-self: flex-end; background: #2563eb; color: #ffffff; }
+        .msg.bot { align-self: flex-start; background: #ffffff; border: 1px solid #e2e8f0; color: #1e293b; }
+        .controls { display: flex; gap: 10px; }
+        input[type="text"] { flex: 1; padding: 10px 14px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; outline: none; }
+        input[type="text"]:focus { border-color: #2563eb; }
+        button { padding: 10px 18px; border: none; border-radius: 8px; background: #2563eb; color: #fff; font-weight: 600; cursor: pointer; font-size: 14px; }
+        button:disabled { opacity: 0.6; cursor: not-allowed; }
+        button.reset-btn { background: #64748b; padding: 6px 12px; font-size: 13px; }
+        .ticket-item { margin-bottom: 14px; }
+        .ticket-label { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; margin-bottom: 4px; }
+        .badge { display: inline-block; padding: 4px 10px; border-radius: 6px; font-size: 13px; font-weight: 600; background: #e2e8f0; color: #334155; }
+        .badge.ok { background: #dcfce7; color: #166534; }
+        .badge.warn { background: #fef3c7; color: #92400e; }
+        .badge.danger { background: #fee2e2; color: #991b1b; }
+        .telemetry-box { margin-top: auto; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px; font-size: 13px; }
+        .telemetry-box h3 { margin: 0 0 10px 0; font-size: 13px; color: #334155; text-transform: uppercase; }
+        .t-row { display: flex; justify-content: space-between; margin-bottom: 6px; color: #475569; }
+        .t-row strong { color: #0f172a; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <!-- Ліва колонка: Діалог -->
+    <div class="panel">
+        <div class="header">
+            <h2>Діалог з підтримкою «ТехноСвіт»</h2>
+            <button class="reset-btn" onclick="resetDialog()">Нова розмова</button>
+        </div>
+        <div id="chatHistory" class="chat-history">
+            <div class="msg bot">Вітаю! Опишіть, будь ласка, ваше питання або проблему із замовленням.</div>
+        </div>
+        <div class="controls">
+            <input id="userInput" type="text" placeholder="Введіть повідомлення..." onkeydown="if(event.key==='Enter') sendMessage()">
+            <button id="sendBtn" onclick="sendMessage()">Надіслати</button>
+        </div>
+    </div>
+
+    <!-- Права колонка: Картка звернення та службові дані -->
+    <div class="panel">
+        <div class="header">
+            <h2>Картка звернення</h2>
+        </div>
+
+        <div class="ticket-item">
+            <span class="ticket-label">Тема (відділ)</span>
+            <span id="cardTopic" class="badge">—</span>
+        </div>
+
+        <div class="ticket-item">
+            <span class="ticket-label">Номер замовлення</span>
+            <strong id="cardOrder" style="font-size: 15px;">Не вказано</strong>
+        </div>
+
+        <div class="ticket-item">
+            <span class="ticket-label">Джерело відповіді</span>
+            <span id="cardGrounded" class="badge">—</span>
+        </div>
+
+        <div class="ticket-item">
+            <span class="ticket-label">Потрібне уточнення</span>
+            <span id="cardClarify" class="badge">—</span>
+        </div>
+
+        <div class="ticket-item">
+            <span class="ticket-label">Передача оператору</span>
+            <span id="cardEscalate" class="badge">—</span>
+        </div>
+
+        <div class="telemetry-box">
+            <h3>Службові дані</h3>
+            <div class="t-row"><span>Модель:</span><strong id="telModel">—</strong></div>
+            <div class="t-row"><span>Час відповіді:</span><strong id="telLatency">—</strong></div>
+            <div class="t-row"><span>Токени (всього / prompt / compl.):</span><strong id="telTokens">—</strong></div>
+            <div class="t-row"><span>Повідомлень у вікні:</span><strong id="telHistory">—</strong></div>
+            <div class="t-row"><span>Валідація схеми:</span><strong id="telValid">—</strong></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let sessionId = "sess_" + Math.random().toString(36).slice(2, 11);
+
+    const TOPIC_NAMES = {
+        delivery: "Доставка (delivery)",
+        refund_return: "Повернення / Обмін (refund_return)",
+        payment: "Оплата (payment)",
+        product_issue: "Проблема з товаром (product_issue)",
+        account: "Акаунт (account)",
+        other: "Інше (other)"
+    };
+
+    function addBubble(text, role) {
+        const box = document.getElementById("chatHistory");
+        const div = document.createElement("div");
+        div.className = "msg " + role;
+        div.textContent = text;
+        box.appendChild(div);
+        box.scrollTop = box.scrollHeight;
+    }
+
+    async function sendMessage() {
+        const input = document.getElementById("userInput");
+        const btn = document.getElementById("sendBtn");
+        const text = input.value.trim();
+        if (!text) return;
+
+        addBubble(text, "user");
+        input.value = "";
+        btn.disabled = true;
+
+        try {
+            const resp = await fetch("/api/chat", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ session_id: sessionId, message: text })
+            });
+            const data = await resp.json();
+            const a = data.assistant_data;
+            const t = data.telemetry;
+
+            addBubble(a.reply_text, "bot");
+
+            // Оновлення картки звернення
+            document.getElementById("cardTopic").textContent = TOPIC_NAMES[a.topic] || a.topic;
+            document.getElementById("cardOrder").textContent = a.order_id || "Не вказано";
+
+            const groundedEl = document.getElementById("cardGrounded");
+            groundedEl.textContent = a.is_grounded_in_rules ? "За правилами (context.md)" : "Правила мовчать";
+            groundedEl.className = "badge " + (a.is_grounded_in_rules ? "ok" : "danger");
+
+            const clarifyEl = document.getElementById("cardClarify");
+            clarifyEl.textContent = a.needs_clarification ? "Так" : "Ні";
+            clarifyEl.className = "badge " + (a.needs_clarification ? "warn" : "");
+
+            const escalateEl = document.getElementById("cardEscalate");
+            escalateEl.textContent = a.escalate_to_human ? "ТАК (Потрібен оператор)" : "Ні";
+            escalateEl.className = "badge " + (a.escalate_to_human ? "danger" : "ok");
+
+            // Оновлення телеметрії
+            document.getElementById("telModel").textContent = t.model;
+            document.getElementById("telLatency").textContent = t.latency_ms + " мс";
+            document.getElementById("telTokens").textContent = `${t.total_tokens} (${t.prompt_tokens} / ${t.completion_tokens})`;
+            document.getElementById("telHistory").textContent = t.history_messages_kept;
+            document.getElementById("telValid").textContent = t.validation_passed ? "Пройдена" : "Fallback";
+        } catch (e) {
+            addBubble("Помилка з'єднання із сервером.", "bot");
+        } finally {
+            btn.disabled = false;
+            input.focus();
+        }
+    }
+
+    async function resetDialog() {
+        await fetch("/api/reset/" + sessionId, { method: "POST" });
+        sessionId = "sess_" + Math.random().toString(36).slice(2, 11);
+        document.getElementById("chatHistory").innerHTML = '<div class="msg bot">Розмову очищено. Чим можу допомогти?</div>';
+        document.getElementById("cardTopic").textContent = "—";
+        document.getElementById("cardOrder").textContent = "Не вказано";
+        document.getElementById("cardGrounded").className = "badge";
+        document.getElementById("cardGrounded").textContent = "—";
+        document.getElementById("cardClarify").className = "badge";
+        document.getElementById("cardClarify").textContent = "—";
+        document.getElementById("cardEscalate").className = "badge";
+        document.getElementById("cardEscalate").textContent = "—";
+    }
+</script>
+</body>
+</html>
